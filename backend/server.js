@@ -29,18 +29,19 @@ app.post("/analyze", (req, res) => {
 
   if (
     symptoms.length > 30 ||
-    !symptoms.every((item) => typeof item === "string" && item.length <= 100) ||
+    !symptoms.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 100) ||
     typeof emergencyType !== "string" ||
+    emergencyType.length > 80 ||
     typeof details !== "string" ||
     details.length > 2000
   ) {
     return res.status(400).json({ error: "Invalid input. Please check the submitted information." });
   }
 
-  const normalizedSymptoms = symptoms.map((item) => item.trim().toLowerCase());
+  const normalizedSymptoms = [...new Set(symptoms.map((item) => item.trim().toLowerCase()))];
   const hasRedFlag = normalizedSymptoms.some((item) => RED_FLAG_SYMPTOMS.has(item));
 
-  // This is a conservative rule-based prompt, not a medical assessment or diagnosis.
+  // This is a conservative rule-based warning, not a medical assessment or diagnosis.
   const result = hasRedFlag
     ? {
         urgency: "emergency",
@@ -56,7 +57,7 @@ app.post("/analyze", (req, res) => {
   return res.json({
     ...result,
     received: {
-      symptomCount: symptoms.length,
+      symptomCount: normalizedSymptoms.length,
       emergencyTypeProvided: Boolean(emergencyType.trim()),
       additionalDetailsProvided: Boolean(details.trim()),
     },
@@ -71,6 +72,10 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: "Unexpected server error." });
 });
 
-app.listen(PORT, () => {
-  console.log(`HospiFinder guidance API listening on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`HospiFinder guidance API listening on port ${PORT}`);
+  });
+}
+
+module.exports = app;
