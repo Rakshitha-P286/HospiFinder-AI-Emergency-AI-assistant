@@ -2,147 +2,75 @@ const express = require("express");
 const cors = require("cors");
 
 const app = express();
+const PORT = process.env.PORT || 5000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "20kb" }));
+
+const RED_FLAG_SYMPTOMS = new Set([
+  "chest pain",
+  "shortness of breath",
+  "loss of consciousness",
+  "seizures",
+  "bleeding",
+  "allergic reaction",
+]);
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", service: "HospiFinder guidance API" });
+});
 
 app.post("/analyze", (req, res) => {
- const { symptoms = [] } = req.body;
+  const { symptoms, emergencyType = "", details = "" } = req.body || {};
 
-  if (symptoms.length === 0) {
-    return res.status(400).json({
-      error: "Select at least one symptom"
-    });
+  if (!Array.isArray(symptoms) || symptoms.length === 0) {
+    return res.status(400).json({ error: "Select at least one symptom." });
   }
 
-  let severity = "Low";
-  let specialist = "general";
-
-  const lowerSymptoms = symptoms.map(s => s.toLowerCase());
-
-  // ❤️ HEART
   if (
-    lowerSymptoms.includes("chest pain") &&
-    (lowerSymptoms.includes("dizziness") ||
-      lowerSymptoms.includes("vomiting") ||
-      lowerSymptoms.includes("low energy"))
+    symptoms.length > 30 ||
+    !symptoms.every((item) => typeof item === "string" && item.length <= 100) ||
+    typeof emergencyType !== "string" ||
+    typeof details !== "string" ||
+    details.length > 2000
   ) {
-    severity = "High";
-    specialist = "cardiology";
+    return res.status(400).json({ error: "Invalid input. Please check the submitted information." });
   }
 
-  // 🧠 NEURO
-  else if (
-    lowerSymptoms.includes("unconscious") ||
-    lowerSymptoms.includes("seizure")
-  ) {
-    severity = "High";
-    specialist = "neurology";
-  }
+  const normalizedSymptoms = symptoms.map((item) => item.trim().toLowerCase());
+  const hasRedFlag = normalizedSymptoms.some((item) => RED_FLAG_SYMPTOMS.has(item));
 
-  // 🩸 BLEEDING
-  else if (lowerSymptoms.includes("bleeding")) {
-    severity = "Medium";
-    specialist = "general";
-  }
+  // This is a conservative rule-based prompt, not a medical assessment or diagnosis.
+  const result = hasRedFlag
+    ? {
+        urgency: "emergency",
+        title: "Potential emergency warning",
+        message: "One or more selected symptoms can be associated with time-critical conditions. Do not wait for an app assessment. Call 112 now or seek immediate emergency medical care.",
+      }
+    : {
+        urgency: "not_assessed",
+        title: "No automated assessment available",
+        message: "This prototype cannot determine how serious these symptoms are. Contact a qualified healthcare professional promptly, and call emergency services if symptoms are severe, worsening, or you are concerned about immediate danger.",
+      };
 
-  // 🦴 FRACTURE
-  else if (lowerSymptoms.includes("fracture")) {
-    severity = "Medium";
-    specialist = "orthopedics";
-  }
-
-  // 🏥 HOSPITALS
-  const hospitals = [
-    {
-      name: "Narayana Hrudayalaya",
-      ICU: true,
-      specialist: "cardiology",
-      distance: 6,
-      lat: 12.8095069,
-      lng: 77.6953293
+  return res.json({
+    ...result,
+    received: {
+      symptomCount: symptoms.length,
+      emergencyTypeProvided: Boolean(emergencyType.trim()),
+      additionalDetailsProvided: Boolean(details.trim()),
     },
-    {
-      name: "Oxford Medical College",
-      ICU: true,
-      specialist: "general",
-      distance: 5,
-      lat: 12.7882637,
-      lng: 77.7574664
-    },
-    {
-      name: "NIMHANS",
-      ICU: true,
-      specialist: "neurology",
-      distance: 12,
-      lat: 12.9396085,
-      lng: 77.5930259
-    }
-  ];
-
-  let scoredHospitals = hospitals.map(h => ({
-    ...h,
-    score: (h.ICU ? 50 : 0) + (10 - h.distance)
-  })).sort((a, b) => b.score - a.score);
-
-  // 🩹 FIRST AID + CPR + VIDEO
-  let firstAid = [];
-  let cprVideo = null;
-
-  if (severity === "High" && specialist === "cardiology") {
-    firstAid = [
-      "Make patient sit and stay calm",
-      "Call emergency immediately",
-      "Check breathing",
-      "Start CPR if needed"
-    ];
-
-    cprVideo = "https://youtu.be/Plse2FOkV4Q?si=K5kSAhZW8DJZZ8En"; // CPR demo
-  }
-
-  else if (lowerSymptoms.includes("unconscious")) {
-    firstAid = [
-      "Check breathing",
-      "Call emergency services",
-      "Start CPR if no breathing",
-      "30 compressions + 2 breaths"
-    ];
-
-    cprVideo = "https://youtu.be/Plse2FOkV4Q?si=K5kSAhZW8DJZZ8En";
-  }
-
-  else if (lowerSymptoms.includes("bleeding")) {
-    firstAid = [
-      "Apply pressure on wound",
-      "Use clean cloth",
-      "Drink water"
-    ];
-  }
-else if (lowerSymptoms.includes("fracture")) {
-    firstAid = [
-      "Stay calm + drink water",
-      "Don't move the fractured part",
-      "Immobolise"
-    ];
-  }
-
-  else {
-    firstAid = [
-      "Stay calm",
-      "Monitor symptoms",
-      "Seek medical help"
-    ];
-  }
-
-  res.json({
-    severity,
-    specialist,
-    hospitals: scoredHospitals,
-    firstAid,
-    cprVideo
+    disclaimer: "This rule-based demonstration is not clinically validated. It cannot diagnose, rule out an emergency, recommend treatment, or replace professional medical assessment.",
   });
 });
 
-app.listen(5000, () => {
-  console.log("Server running on port 5000");
+app.use((err, _req, res, _next) => {
+  if (err instanceof SyntaxError && "body" in err) {
+    return res.status(400).json({ error: "Request body must be valid JSON." });
+  }
+  return res.status(500).json({ error: "Unexpected server error." });
+});
+
+app.listen(PORT, () => {
+  console.log(`HospiFinder guidance API listening on port ${PORT}`);
 });
