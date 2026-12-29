@@ -1,37 +1,52 @@
-# HospiFinder AI — Emergency Assistance Prototype
+# HospiFinder AI — Emergency Guidance Prototype
 
-A healthcare-focused web application prototype designed to help users organize emergency symptom information, view basic guidance, and explore hospital options.
+HospiFinder is a healthcare-focused web prototype that collects user-selected symptom information and sends it to a small Express API for a limited, rule-based guidance response. The interface includes emergency-call shortcuts and English, Hindi, and Kannada text.
 
-> **Important:** This repository is a prototype, not a medical device or a replacement for professional medical care. It does not provide a clinically validated diagnosis, verify real-time hospital availability, or dispatch an ambulance. In an emergency in India, contact the appropriate emergency service directly (112; ambulance services may also be reachable at 108 depending on the region).
+> **Safety notice:** This is an educational prototype, not a medical device, diagnostic system, triage service, or substitute for professional care. Its rules are not clinically validated and cannot determine whether a person is safe. If someone may be in immediate danger, contact emergency services directly. In India, call **112**; **108** may also be available for ambulance services depending on the region. Do not wait for this application.
 
-## Overview
+## Current implementation
 
-The project contains a React frontend and a small Express backend. The current frontend demonstrates an emergency-assistance flow, while the backend exposes a rule-based symptom analysis endpoint.
+### Frontend
+- React 19 application built with Vite.
+- Symptom selection, optional emergency-type and free-text details.
+- English, Hindi, and Kannada interface strings.
+- Browser speech input where the Web Speech API is supported and permission is granted.
+- Sends the selected information to the backend `POST /analyze` endpoint.
+- Provides direct `tel:` links for 112 and 108.
 
-## Current features
+### Backend
+- Node.js and Express 5 API.
+- `GET /health` returns a basic service-health response.
+- `POST /analyze` validates request shape and size, normalizes and deduplicates symptoms, and checks a small fixed set of configured red-flag symptom strings.
+- A matching configured red-flag string returns a conservative emergency warning. Other inputs return `not_assessed`; the service does not calculate a medical severity score or diagnose conditions.
+- Responses include a disclaimer explaining the limitations of the rule-based demonstration.
 
-- Symptom selection and a free-text field for additional details.
-- Browser speech recognition for entering emergency details (browser support required).
-- English, Hindi, and Kannada interface text.
-- Quick call links for 112 and 108.
-- Demonstration hospital cards and first-aid content in the frontend.
-- An Express `POST /analyze` endpoint that applies simple symptom rules and returns a severity label, a specialist category, sample hospital data, and first-aid text.
+The current red-flag matching is exact after trimming and lowercasing. It is not a comprehensive symptom checker and may fail to recognize equivalent wording, misspellings, combinations, or clinically important symptoms. A non-emergency response must never be interpreted as reassurance.
 
-## Tech stack
+## Technology
 
-- **Frontend:** React 19, Vite, JavaScript, HTML, CSS
-- **Backend:** Node.js, Express 5, CORS
-- **Browser capability:** Web Speech API (where supported)
+| Area | Technology |
+|---|---|
+| Frontend | React 19, Vite, JavaScript |
+| Backend | Node.js, Express 5 |
+| Browser speech input | Web Speech API, where supported |
+| Backend tests | Node.js built-in test runner |
 
-## Repository structure
+## Project structure
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── backend-tests.yml
 ├── backend/
+│   ├── server.js
 │   ├── package.json
-│   └── server.js
+│   └── test/
+│       └── server.test.js
 └── frontend/
     ├── package.json
+    ├── vite.config.js
     └── src/
         ├── App.jsx
         ├── api.js
@@ -40,76 +55,89 @@ The project contains a React frontend and a small Express backend. The current f
 
 ## Run locally
 
-Use Node.js and npm.
+Prerequisites: Node.js and npm.
 
-### 1. Start the backend
+### 1. Backend
 
-Open a terminal:
+In a terminal from the repository root:
 
 ```bash
 cd backend
-npm install
+npm ci
+npm test
 npm start
 ```
 
-The Express server listens on port `5000`.
+The API listens on port `5000` by default. Check its health endpoint:
 
-### 2. Start the frontend
+```text
+http://localhost:5000/health
+```
+
+### 2. Frontend
 
 Open a second terminal from the repository root:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Vite prints the local development URL in the terminal (usually `http://localhost:5173`).
+Vite prints the local development URL (typically `http://localhost:5173`).
 
-## Backend endpoint
+The frontend API base URL is configured in `frontend/src/api.js`. It reads `VITE_API_URL` and falls back to `http://localhost:5000` for local development. Set the variable to the deployed backend origin when deploying the frontend.
 
-The backend exposes:
+## API
 
-```http
-POST http://localhost:5000/analyze
-Content-Type: application/json
-```
+### `GET /health`
+
+Returns service status.
+
+### `POST /analyze`
 
 Example request:
 
 ```json
 {
-  "symptoms": ["chest pain", "dizziness"]
+  "symptoms": ["Chest Pain"],
+  "emergencyType": "",
+  "details": ""
 }
 ```
 
-The response contains `severity`, `specialist`, `hospitals`, `firstAid`, and `cprVideo`. The current rules and hospital records are illustrative and should not be used to make real medical decisions.
+The `symptoms` field must be a non-empty array of non-empty strings. The API also limits the number and length of submitted values and returns HTTP 400 for invalid input.
 
-## Current implementation notes
+The response includes an `urgency` value, a user-facing message, a small summary of received fields, and a safety disclaimer. `urgency: "emergency"` means only that one of the exact configured red-flag strings matched; `urgency: "not_assessed"` means the application did not assess the symptoms.
 
-This is an early-stage project and some UI elements are demonstrations rather than connected services:
+## Tests
 
-- The frontend currently displays hard-coded example hospital information and sample first-aid content.
-- The frontend's current analysis interaction is a timed UI demonstration; it does **not** call the Express `/analyze` endpoint yet.
-- The backend uses fixed, hand-written symptom rules. It is not an AI/ML diagnostic model.
-- Hospital distances, ratings, phone numbers, and availability are not live-verified.
-- The ambulance button in the demo does not contact or dispatch emergency services.
-- Speech recognition depends on browser support and permissions.
+Run the backend tests with:
 
-These limitations are documented intentionally so that users and contributors can distinguish implemented behavior from planned work.
+```bash
+cd backend
+npm test
+```
 
-## Potential next steps
+The current test suite covers the health route, invalid and malformed requests, configured red-flag matching, and the `not_assessed` response for other symptoms. The tests are not clinical validation.
 
-- Connect the frontend to the backend endpoint and handle loading and error states.
-- Replace demonstration hospital records with verified data from a reliable source.
-- Remove unsupported or unsafe first-aid instructions and review all emergency guidance with qualified medical professionals.
-- Add automated tests for the backend rules and frontend flows.
-- Add deployment configuration and environment-based API URLs.
+## Deployment notes
+
+The repository includes a GitHub Actions workflow for backend tests. The frontend is configured as a Vite application. For a hosted setup, deploy the backend and frontend separately and set `VITE_API_URL` to the backend origin in the frontend hosting environment. Confirm CORS and health checks in the actual hosting configuration before relying on a deployment.
+
+## Known limitations
+
+- No machine-learning model or clinically validated medical reasoning is used.
+- The configured symptom rules are intentionally narrow and cannot provide reliable triage.
+- The API does not return hospital recommendations, verified hospital availability, or ambulance dispatch.
+- The current interface provides emergency-call links; it does not contact emergency services on the user's behalf.
+- Speech input depends on browser support, microphone permission, and device configuration.
+- The service does not store patient records or provide a clinician-facing workflow.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please describe the problem, the proposed change, and how it was tested. For changes involving medical or emergency guidance, include appropriate clinical review before presenting the content as actionable advice.
+Contributions that improve accessibility, input validation, testing, documentation, and reliability are welcome. Do not add medical claims or actionable clinical instructions without qualified clinical review. Preserve the explicit safety limitations in any user-facing changes.
 
-## Disclaimer
+## License
 
-HospiFinder AI is an educational software prototype. It is not intended to diagnose, treat, or prevent any disease or medical emergency. Do not delay contacting emergency services or a qualified healthcare professional while using this application.
+No license file was present in the repository when this README was updated. Unless a license is added, standard copyright applies and reuse permissions are not explicitly granted.
